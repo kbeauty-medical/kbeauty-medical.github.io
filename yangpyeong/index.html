@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>🪜 양평 여행 준비물 사다리타기</title>
+<title>🎲 양평 여행 준비물 사다리타기</title>
 <meta name="description" content="양평 교회 여행 7가정 준비물 사다리타기 — 금요일 저녁 제육 쌈밥 플랜" />
-<meta property="og:title" content="🪜 양평 여행 준비물 사다리타기" />
+<meta property="og:title" content="🎲 양평 여행 준비물 사다리타기" />
 <meta property="og:description" content="12/3~5 양평 여행 · 7가정이 한 세트씩, 같은 링크면 같은 결과" />
 <meta name="theme-color" content="#F7EEDD" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -50,7 +50,7 @@
     background-size:15px 15px;
     opacity:.55;
   }
-  button{font:inherit;color:inherit;}
+  button{font:inherit;color:inherit;touch-action:manipulation;}
 
   .app{
     max-width:520px;margin:0 auto;
@@ -344,7 +344,7 @@
   <button class="sound-toggle" id="soundBtn" type="button" aria-label="소리 끄기">🔊</button>
 
   <header class="hero">
-    <div class="badge">🪜</div>
+    <div class="badge">🎲</div>
     <p class="eyebrow">12.03 – 12.05 · 양평 교회 여행</p>
     <h1>준비물 <em>사다리타기</em></h1>
     <p class="sub">금요일 저녁은 <b>제육 쌈밥</b> · 7가정이 한 세트씩<br />같은 링크면 누구 폰에서나 같은 결과예요</p>
@@ -765,7 +765,11 @@
   }
 
   // 사다리 한 칸 내려갈 때 · 펜타토닉으로 올라가는 발걸음
+  var lastStepAt = 0;
   function sfxStep(n) {
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (now - lastStepAt < 82) return;
+    lastStepAt = now;
     var scale = [659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51];
     var f = scale[Math.abs(n) % scale.length];
     marimba(f, 0, 0.17, 0.062);
@@ -1060,7 +1064,7 @@
     markChip(p.start, true);
     var chip = $('.chip[data-i="' + p.start + '"]');
     if (chip) chip.classList.add('done');
-    sfxDing();
+    if (!state.massMode) sfxDing();
     saveDrawn();
     if (!state.massMode) {
       var endEl = $('.end[data-i="' + p.end + '"] .end-dot');
@@ -1247,11 +1251,11 @@
     box.hidden = false;
     requestAnimationFrame(function () { box.classList.add('show'); });
     if (withSound) {
-      sfxFanfare();
       var w = window.innerWidth, h = window.innerHeight;
       burst(w * 0.5, h * 0.30, 34, 1.15);
       setTimeout(function () { burst(w * 0.2, h * 0.18, 16, 0.9); }, 160);
       setTimeout(function () { burst(w * 0.8, h * 0.18, 16, 0.9); }, 240);
+      setTimeout(function () { sfxFanfare(); }, 380);
     }
     setTimeout(function () {
       if (!$('#modal').hidden) return;
@@ -1333,7 +1337,7 @@
   function buildCopyText() {
     var map = results();
     var lines = [];
-    lines.push('🪜 양평 여행 준비물 사다리타기 결과');
+    lines.push('🎲 양평 여행 준비물 사다리타기 결과');
     lines.push('금요일 저녁 · 제육 쌈밥 플랜 (12/3 목 ~ 12/5 토)');
     lines.push('');
     for (var i = 0; i < COLS; i++) {
