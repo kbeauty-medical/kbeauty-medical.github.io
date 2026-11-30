@@ -640,60 +640,164 @@
     } catch (e) {}
   }
 
-  /* ================= audio ================= */
-  var ac = null;
-  function ensureAudio() {
+  /* ================= audio · 마림바/벨 효과음 (미션게임과 동일 엔진) ================= */
+  var ac = null, master = null, verb = null;
+
+  function impulseBuf(seconds, decay) {
+    var rate = ac.sampleRate, len = Math.max(1, Math.floor(rate * seconds));
+    var buf = ac.createBuffer(2, len, rate);
+    for (var ch = 0; ch < 2; ch++) {
+      var d = buf.getChannelData(ch);
+      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    }
+    return buf;
+  }
+
+  function audio() {
     if (state.muted) return null;
+    if (!ac) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ac = new AC(); } catch (e) { return null; }
+      master = ac.createGain();
+      master.gain.value = 0.85;
+      master.connect(ac.destination);
+      try {
+        verb = ac.createConvolver();
+        verb.buffer = impulseBuf(1.1, 3.4);
+        var wet = ac.createGain();
+        wet.gain.value = 0.26;
+        verb.connect(wet); wet.connect(master);
+      } catch (e) { verb = null; }
+    }
+    if (ac.state === 'suspended') { ac.resume().catch(function () {}); }
+    return ac;
+  }
+
+  // iOS Safari: 첫 터치에서 AudioContext 를 깨우고 무음 버퍼로 잠금 해제
+  function unlockAudio() {
+    var c = audio();
+    if (!c) return;
+    if (c.state === 'suspended') { c.resume().catch(function () {}); }
     try {
-      if (!ac) {
-        var Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return null;
-        ac = new Ctx();
-      }
-      if (ac.state === 'suspended') { try { ac.resume(); } catch (e) {} }
-      return ac;
-    } catch (e) { return null; }
+      var b = c.createBuffer(1, 1, 22050);
+      var s = c.createBufferSource();
+      s.buffer = b;
+      s.connect(c.destination);
+      s.start(0);
+    } catch (e) {}
   }
-  function tone(freq, delay, dur, type, vol) {
-    var a = ensureAudio();
-    if (!a) return;
-    var t0 = a.currentTime + (delay || 0);
-    var o = a.createOscillator();
-    var g = a.createGain();
-    o.type = type || 'sine';
-    o.frequency.setValueAtTime(freq, t0);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(vol == null ? 0.1 : vol, t0 + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(a.destination);
-    o.start(t0); o.stop(t0 + dur + 0.03);
-  }
-  function noiseHit(delay, dur, vol, freq) {
-    var a = ensureAudio();
-    if (!a) return;
-    var t0 = a.currentTime + (delay || 0);
-    var len = Math.max(1, Math.floor(a.sampleRate * dur));
-    var buf = a.createBuffer(1, len, a.sampleRate);
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+  document.addEventListener('touchstart', unlockAudio, { passive: true });
+  document.addEventListener('click', unlockAudio, { passive: true });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && ac && ac.state === 'suspended') { ac.resume().catch(function () {}); }
+  });
+
+  function noise(at, dur, hpFreq, vol) {
+    var c = audio(); if (!c) return;
+    var t0 = c.currentTime + at;
+    var len = Math.max(1, Math.floor(c.sampleRate * dur));
+    var buf = c.createBuffer(1, len, c.sampleRate);
     var d = buf.getChannelData(0);
-    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    var src = a.createBufferSource(); src.buffer = buf;
-    var bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq || 1100; bp.Q.value = 0.8;
-    var g = a.createGain(); g.gain.value = vol == null ? 0.06 : vol;
-    src.connect(bp); bp.connect(g); g.connect(a.destination);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+    var src = c.createBufferSource(); src.buffer = buf;
+    var f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hpFreq || 4000;
+    var g = c.createGain(); g.gain.value = vol == null ? 0.05 : vol;
+    src.connect(f); f.connect(g); g.connect(master);
     src.start(t0);
   }
-  function playTick() { tone(760 + Math.random() * 260, 0, 0.045, 'square', 0.022); }
-  function playStep() { tone(520 + Math.random() * 120, 0, 0.07, 'triangle', 0.045); }
-  function playArrive() {
-    tone(523.25, 0, 0.26, 'triangle', 0.09);
-    tone(659.25, 0.07, 0.26, 'triangle', 0.08);
-    tone(783.99, 0.14, 0.34, 'triangle', 0.08);
-    tone(1046.5, 0.2, 0.5, 'sine', 0.05);
+
+  // 마림바 한 음: 따뜻한 사인 + 나무 4배음 + 말렛 클릭
+  function marimba(freq, at, dur, vol) {
+    var c = audio(); if (!c) return;
+    dur = dur || 0.45; vol = vol == null ? 0.2 : vol;
+    var t0 = c.currentTime + at;
+
+    var out = c.createGain();
+    out.gain.setValueAtTime(0.0001, t0);
+    out.gain.linearRampToValueAtTime(vol, t0 + 0.007);
+    out.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    out.connect(master); if (verb) out.connect(verb);
+
+    var o1 = c.createOscillator(); o1.type = 'sine';
+    o1.frequency.setValueAtTime(freq * 1.015, t0);
+    o1.frequency.exponentialRampToValueAtTime(freq, t0 + 0.055);
+    var g1 = c.createGain(); g1.gain.value = 1;
+    o1.connect(g1); g1.connect(out);
+
+    var o2 = c.createOscillator(); o2.type = 'sine';
+    o2.frequency.value = freq * 4.01;
+    var g2 = c.createGain();
+    g2.gain.setValueAtTime(vol * 0.34, t0);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.28);
+    o2.connect(g2); g2.connect(master); if (verb) g2.connect(verb);
+
+    noise(at, 0.03, freq * 4, vol * 0.22);
+    o1.start(t0); o1.stop(t0 + dur + 0.06);
+    o2.start(t0); o2.stop(t0 + dur * 0.4 + 0.03);
   }
-  function playFanfare() {
-    var notes = [523.25, 659.25, 783.99, 1046.5];
-    for (var i = 0; i < notes.length; i++) tone(notes[i], i * 0.09, 0.4, 'triangle', 0.075);
-    tone(1568, 0.36, 0.6, 'sine', 0.035);
+
+  // 맑은 벨(반짝임)
+  function bell(freq, at, dur, vol) {
+    var c = audio(); if (!c) return;
+    dur = dur || 0.5; vol = vol == null ? 0.05 : vol;
+    var t0 = c.currentTime + at;
+    var out = c.createGain();
+    out.gain.setValueAtTime(0.0001, t0);
+    out.gain.linearRampToValueAtTime(vol, t0 + 0.01);
+    out.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    out.connect(master); if (verb) out.connect(verb);
+    [1, 2.76].forEach(function (mult, i) {
+      var o = c.createOscillator(); o.type = 'sine';
+      o.frequency.value = freq * mult;
+      var g = c.createGain(); g.gain.value = i ? 0.36 : 1;
+      o.connect(g); g.connect(out);
+      o.start(t0); o.stop(t0 + dur + 0.05);
+    });
+  }
+
+  // 버튼 터치 · 통통
+  function sfxTap() {
+    marimba(1046.50, 0.00, 0.13, 0.085);
+    marimba(1567.98, 0.028, 0.13, 0.045);
+    noise(0.00, 0.022, 5200, 0.022);
+  }
+
+  // 사다리 한 칸 내려갈 때 · 펜타토닉으로 올라가는 발걸음
+  function sfxStep(n) {
+    var scale = [659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51];
+    var f = scale[Math.abs(n) % scale.length];
+    marimba(f, 0, 0.17, 0.062);
+    noise(0, 0.016, f * 5, 0.014);
+  }
+
+  // 도착 · "딩-동!"
+  function sfxDing() {
+    marimba(880.00, 0.00, 0.40, 0.22);
+    marimba(1174.66, 0.105, 0.55, 0.20);
+    bell(1760.00, 0.105, 0.45, 0.045);
+    marimba(1760.00, 0.20, 0.40, 0.05);
+  }
+
+  // 새 사다리 · 상승 아르페지오
+  function sfxShuffle() {
+    var seq = [659.25, 830.61, 987.77, 1318.51];
+    seq.forEach(function (f, i) { marimba(f, i * 0.072, 0.46, 0.17); });
+    bell(1975.53, 0.29, 0.55, 0.035);
+  }
+
+  // 전체 결과 · 팡파레
+  function sfxFanfare() {
+    var seq = [523.25, 659.25, 783.99, 1046.50, 1318.51, 1567.98];
+    seq.forEach(function (f, i) { marimba(f, i * 0.058, 0.45, 0.175); });
+    [1046.50, 1318.51, 1567.98, 2093.00].forEach(function (f) { marimba(f, 0.40, 0.95, 0.10); });
+    [523.25, 783.99].forEach(function (f) { marimba(f, 0.40, 1.05, 0.085); });
+    bell(2093.00, 0.42, 1.20, 0.042);
+    bell(3135.96, 0.50, 0.9, 0.028);
+    for (var i = 0; i < 9; i++) {
+      bell(2093 * Math.pow(2, i / 12), 0.50 + i * 0.052, 0.34, 0.018);
+    }
   }
 
   /* ================= confetti ================= */
@@ -896,7 +1000,7 @@
       var curY = p.progress * ROWS;
       while (p.tickIdx < p.levels.length && p.levels[p.tickIdx] <= curY) {
         p.tickIdx++;
-        playTick();
+        sfxStep(p.tickIdx - 1);
       }
       if (t >= 1) {
         p.animating = false;
@@ -956,7 +1060,7 @@
     markChip(p.start, true);
     var chip = $('.chip[data-i="' + p.start + '"]');
     if (chip) chip.classList.add('done');
-    playArrive();
+    sfxDing();
     saveDrawn();
     if (!state.massMode) {
       var endEl = $('.end[data-i="' + p.end + '"] .end-dot');
@@ -1143,7 +1247,7 @@
     box.hidden = false;
     requestAnimationFrame(function () { box.classList.add('show'); });
     if (withSound) {
-      playFanfare();
+      sfxFanfare();
       var w = window.innerWidth, h = window.innerHeight;
       burst(w * 0.5, h * 0.30, 34, 1.15);
       setTimeout(function () { burst(w * 0.2, h * 0.18, 16, 0.9); }, 160);
@@ -1163,10 +1267,12 @@
     if (state.busy) { toast('사다리가 내려가는 중이에요'); return; }
     var existing = state.paths[i];
     if (existing && existing.arrived) {
+      sfxTap();
       showModal(i);
       return;
     }
-    ensureAudio();
+    audio();
+    sfxTap();
     state.busy = true;
     runPath(i);
   }
@@ -1195,7 +1301,8 @@
 
   function revealAll() {
     if (state.busy) { toast('잠깐만요, 사다리가 내려가는 중이에요'); return; }
-    ensureAudio();
+    audio();
+    sfxTap();
     state.busy = true;
     state.massMode = true;
     closeModal();
@@ -1371,11 +1478,12 @@
       this.textContent = state.muted ? '🔇' : '🔊';
       this.setAttribute('aria-label', state.muted ? '소리 켜기' : '소리 끄기');
       try { localStorage.setItem(LS_MUTE, state.muted ? '1' : '0'); } catch (e) {}
-      if (!state.muted) { ensureAudio(); playTick(); }
+      if (!state.muted) { audio(); sfxTap(); }
       toast(state.muted ? '소리를 껐어요' : '소리를 켰어요', 1400);
     });
 
     $('#shareBtn').addEventListener('click', function () {
+      sfxTap();
       doCopy(buildShareURL(), '링크를 복사했어요! 단톡방에 붙여넣기 하세요 🔗');
     });
 
@@ -1383,9 +1491,9 @@
       if (state.busy) { toast('사다리가 내려가는 중이에요'); return; }
       if (!armed) { armNew(); return; }
       disarm();
+      audio();
       changeSeed(newSeed());
-      ensureAudio();
-      playFanfare();
+      sfxShuffle();
       toast('새 사다리를 만들었어요 · 링크를 다시 공유해 주세요!', 3200);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -1393,6 +1501,7 @@
     $('#allBtn').addEventListener('click', revealAll);
 
     $('#copyBtn').addEventListener('click', function () {
+      sfxTap();
       doCopy(buildCopyText(), '결과를 복사했어요! 단톡방에 붙여넣기 하세요 📋');
     });
 
@@ -1409,9 +1518,6 @@
         $('#sheet').hidden = true;
       }
     });
-
-    // audio unlock on first touch
-    document.addEventListener('pointerdown', function () { ensureAudio(); }, { once: true });
 
     var rt = null;
     window.addEventListener('resize', function () {
