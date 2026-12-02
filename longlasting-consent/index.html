@@ -2956,6 +2956,7 @@
   function saveDraft() {
     if (state.submitted) return;
     saveJSON(STORE.draft, {
+      v: 2,   // v1(연락처 입력 버그 이전) 초안은 복원하지 않는다
       name: $('#name').value, phone: formatPhone($('#phone').value), email: $('#email').value,
       birth: $('#birth').value, memo: $('#memo').value
     });
@@ -2963,7 +2964,7 @@
   ['#name', '#phone', '#email', '#birth', '#memo'].forEach(sel => $(sel).addEventListener('input', saveDraft));
   function restoreDraft() {
     const d = loadJSON(STORE.draft, null);
-    if (!d) return;
+    if (!d || d.v !== 2) return;   // 예전 초안(연락처가 깨져 저장된 값)은 버린다
     if (d.name) $('#name').value = d.name;
     if (d.phone) $('#phone').value = formatPhone(d.phone);
     if (d.email) $('#email').value = d.email;
