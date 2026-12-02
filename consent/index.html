@@ -10,7 +10,7 @@
 <!-- 홈 화면 아이콘(iOS · iPadOS 180px) -->
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=1" />
 <meta name="format-detection" content="telephone=no" />
-<!-- 카톡·인앱 브라우저에 예전 화면이 남지 않도록 캐시 힌트 (2026-11-26 v4 · 계좌이체 입금 계좌 안내) -->
+<!-- 카톡·인앱 브라우저에 예전 화면이 남지 않도록 캐시 힌트 (2026-12-02 v5 · 아이패드 연락처 입력 커서 튐·숫자 밀림 수정) -->
 <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
 <meta http-equiv="pragma" content="no-cache" />
 <meta http-equiv="expires" content="0" />
@@ -568,7 +568,7 @@
 
         <div class="field" id="fPhone">
           <label class="label" for="phone">연락처</label>
-          <input class="input" id="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="010-0000-0000" enterkeyhint="next" />
+          <input class="input" id="phone" type="tel" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="010-0000-0000" enterkeyhint="next" />
           <span class="field-err">연락처를 정확히 입력해 주세요.</span>
         </div>
 
@@ -982,6 +982,44 @@
   const wonText = n => won(n) + '원';
   const digits = v => String(v == null ? '' : v).replace(/[^0-9]/g, '');
   const num = v => Number(digits(v)) || 0;
+  /* 연락처 표기 정리 — 입력 중에는 절대 호출하지 않는다.
+     (iPad Safari에서 input 이벤트마다 value를 다시 쓰면 커서가 튀고 숫자가 밀린다.) */
+  function formatPhone(raw) {
+    const src = String(raw == null ? '' : raw).trim();
+    let d = digits(src);
+    if (!d) return '';
+    if (d.indexOf('82') === 0 && d.length > 10) d = '0' + d.slice(2);   // +82 10-1234-5678 → 010-1234-5678
+    if (d.indexOf('0') !== 0) return (/^\+/.test(src) ? '+' : '') + d;   // 해외 번호는 숫자 그대로
+    d = d.slice(0, 11);
+    if (d.indexOf('02') === 0) {
+      if (d.length <= 3) return d;
+      if (d.length <= 6) return '02-' + d.slice(2);
+      if (d.length <= 9) return '02-' + d.slice(2, d.length - 4) + '-' + d.slice(d.length - 4);
+      return '02-' + d.slice(2, 6) + '-' + d.slice(6, 10);
+    }
+    if (d.length === 8) return d.slice(0, 4) + '-' + d.slice(4);         // 1588-1234
+    if (d.length <= 3) return d;
+    if (d.length <= 7) return d.slice(0, 3) + '-' + d.slice(3);
+    if (d.length <= 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7, 11);
+  }
+  /* 숫자 입력칸에 콤마를 넣되 커서는 '숫자 개수' 기준으로 되돌려 놓는다 (커서 튐 방지) */
+  function setGroupedValue(inp, n) {
+    const before = inp.value;
+    let caret = null;
+    try { caret = inp.selectionStart; } catch (e) {}
+    const digitsBefore = caret == null ? null : digits(before.slice(0, caret)).length;
+    const next = (n === '' || n == null) ? '' : won(n);
+    if (next === before) return;
+    inp.value = next;
+    if (digitsBefore == null) return;
+    let pos = 0, seen = 0;
+    while (pos < next.length && seen < digitsBefore) {
+      if (next.charCodeAt(pos) >= 48 && next.charCodeAt(pos) <= 57) seen += 1;
+      pos += 1;
+    }
+    try { inp.setSelectionRange(pos, pos); } catch (e) {}
+  }
   const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1, 2) + '-' + pad(d.getDate(), 2); };
   const ymd = d => String(d.getFullYear()) + pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2);
 
@@ -1260,10 +1298,8 @@
       nameInp.addEventListener('input', () => { state.customItems[idx].name = nameInp.value; updateTotals(); });
       amountInp.addEventListener('input', () => {
         state.customItems[idx].amount = num(amountInp.value);
-        const pos = amountInp.selectionStart;
         if (amountInp.value !== '' && digits(amountInp.value) !== amountInp.value) {
-          amountInp.value = won(state.customItems[idx].amount);
-          try { amountInp.setSelectionRange(pos, pos); } catch (e) {}
+          setGroupedValue(amountInp, state.customItems[idx].amount);
         }
         updateTotals();
       });
@@ -1337,8 +1373,9 @@
       const raw = digits($('#discValue').value);
       state.discountValue = Number(raw) || 0;
       if (state.discountMode !== 'percent') {
-        $('#discValue').value = raw === '' ? '' : won(state.discountValue);
-      } else {
+        if (raw === '') { if ($('#discValue').value !== '') $('#discValue').value = ''; }
+        else setGroupedValue($('#discValue'), state.discountValue);
+      } else if ($('#discValue').value !== raw) {
         $('#discValue').value = raw;
       }
       updateTotals();
@@ -1457,14 +1494,15 @@
 
   /* ───────── 입력 ───────── */
   const phone = $('#phone');
+  /* 입력 중에는 값을 다시 쓰지 않는다 — 숫자·커서 그대로 두고 검증 표시만 갱신 */
   phone.addEventListener('input', () => {
-    let v = phone.value.replace(/[^0-9]/g, '').slice(0, 11);
-    if (v.length > 7) v = v.slice(0, 3) + '-' + v.slice(3, v.length - 4) + '-' + v.slice(v.length - 4);
-    else if (v.length > 4) v = v.slice(0, 3) + '-' + v.slice(3, v.length - 3) + '-' + v.slice(v.length - 3);
-    else if (v.length > 3) v = v.slice(0, 3) + '-' + v.slice(3);
-    phone.value = v;
     clearBad('#fPhone');
     updateRequirements();
+  });
+  /* 포커스를 잃을 때 한 번만 하이픈 정리 */
+  phone.addEventListener('blur', () => {
+    const f = formatPhone(phone.value);
+    if (f !== phone.value) phone.value = f;
   });
   $('#name').addEventListener('input', () => { clearBad('#fName'); updateRequirements(); });
   $('#email').addEventListener('input', () => clearBad('#fEmail'));
@@ -1737,7 +1775,7 @@
       receivedAtLocal: now.getFullYear() + '-' + pad(now.getMonth() + 1, 2) + '-' + pad(now.getDate(), 2) + ' ' + pad(now.getHours(), 2) + ':' + pad(now.getMinutes(), 2) + ':' + pad(now.getSeconds(), 2),
       branch: state.branch,
       name: ($('#name').value || '').trim(),
-      phone: ($('#phone').value || '').trim(),
+      phone: formatPhone($('#phone').value),
       email: ($('#email').value || '').trim(),
       birthdate: $('#birth').value || '',
       source: state.source || '',
@@ -1807,6 +1845,7 @@
   function markBad(sel) { $(sel).classList.add('is-bad'); }
 
   function validate() {
+    $('#phone').value = formatPhone($('#phone').value);
     const c = checks();
     let firstEl = null;
     if (!c.name) { markBad('#fName'); toast('성함을 입력해 주세요.'); firstEl = firstEl || $('#fName'); }
@@ -2321,7 +2360,7 @@
   function saveDraft() {
     if (state.submitted) return;
     saveJSON(STORE.draft, {
-      name: $('#name').value, phone: $('#phone').value, email: $('#email').value,
+      name: $('#name').value, phone: formatPhone($('#phone').value), email: $('#email').value,
       birth: $('#birth').value, memo: $('#memo').value
     });
   }
@@ -2330,7 +2369,7 @@
     const d = loadJSON(STORE.draft, null);
     if (!d) return;
     if (d.name) $('#name').value = d.name;
-    if (d.phone) $('#phone').value = d.phone;
+    if (d.phone) $('#phone').value = formatPhone(d.phone);
     if (d.email) $('#email').value = d.email;
     if (d.birth) $('#birth').value = d.birth;
     if (d.memo) $('#memo').value = d.memo;
