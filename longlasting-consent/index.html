@@ -1533,14 +1533,14 @@
   function wonKo(n) { return Number(n || 0).toLocaleString('ko-KR') + '원'; }
 
   const pad = (n, len) => String(n).padStart(len, '0');
-  const digits = v => String(v == null ? '' : v).replace(/[^0-9]/g, '');
+  const digits = v => String(v == null ? '' : v).replace(/[\uFF10-\uFF19]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[^0-9]/g, '');
   const num = v => Number(digits(v)) || 0;
   /* 연락처 표기 정리 — 입력 중에는 절대 호출하지 않는다.
      (iPad Safari에서 input 이벤트마다 value를 다시 쓰면 커서가 튀고 숫자가 밀린다.) */
   function formatPhone(raw) {
     const src = String(raw == null ? '' : raw).trim();
     let d = digits(src);
-    if (!d) return '';
+    if (!d) return src;   // 숫자가 하나도 없으면 입력한 그대로 둔다(임의 삭제 금지)
     if (d.indexOf('82') === 0 && d.length > 10) d = '0' + d.slice(2);   // +82 10-1234-5678 → 010-1234-5678
     if (d.indexOf('0') !== 0) return (/^\+/.test(src) ? '+' : '') + d;   // 해외 번호는 숫자 그대로
     d = d.slice(0, 11);
