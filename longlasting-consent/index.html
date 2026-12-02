@@ -2033,6 +2033,7 @@
   phone.addEventListener('blur', () => {
     const f = formatPhone(phone.value);
     if (f !== phone.value) phone.value = f;
+    updateRequirements();   // 전각 숫자 등이 정리된 뒤 체크표시 다시 계산
   });
   $('#name').addEventListener('input', () => { clearBad('#fName'); updateTotals(); });
   $('#email').addEventListener('input', () => { clearBad('#fEmail'); updateTotals(); });
